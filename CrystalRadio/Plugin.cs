@@ -18,17 +18,18 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static IFramework Framework { get; private set; } = null!;
 
     private const string CommandName = "/cradio";
 
     public Configuration Configuration { get; init; }
     public IRadioService RadioService { get; init; }
-
     public readonly WindowSystem WindowSystem = new("CrystalRadio");
 
     private AudioPlayer AudioPlayer { get; init; }
     private MainWindow MainWindow { get; init; }
     private ConfigWindow ConfigWindow { get; init; }
+    private HonorificBridge HonorificBridge { get; init; }
 
     public Plugin()
     {
@@ -36,6 +37,8 @@ public sealed class Plugin : IDalamudPlugin
 
         AudioPlayer = new AudioPlayer();
         RadioService = new RadioController(AudioPlayer, Configuration);
+
+        HonorificBridge = new HonorificBridge(RadioService, Configuration);
 
         MainWindow = new MainWindow(this, RadioService);
         ConfigWindow = new ConfigWindow(this, Configuration, RadioService);
@@ -45,7 +48,7 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open CrystalRadio. Use /cradio or /cradio config."
+            HelpMessage = "Open CrystalRadio.\nUse /cradio or /cradio config."
         });
 
         PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
@@ -60,6 +63,8 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
 
         WindowSystem.RemoveAllWindows();
+
+        HonorificBridge.Dispose();
         MainWindow.Dispose();
         ConfigWindow.Dispose();
 
@@ -67,7 +72,6 @@ public sealed class Plugin : IDalamudPlugin
             disposable.Dispose();
 
         AudioPlayer.Dispose();
-
         CommandManager.RemoveHandler(CommandName);
     }
 

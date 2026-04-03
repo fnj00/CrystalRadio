@@ -76,6 +76,55 @@ public class ConfigWindow : Window, IDisposable
         }
 
         ImGui.Separator();
+        ImGui.TextUnformatted("Honorific Integration");
+
+        var enableHonorific = configuration.EnableHonorificIntegration;
+        if (ImGui.Checkbox("Enable Honorific integration", ref enableHonorific))
+        {
+            configuration.EnableHonorificIntegration = enableHonorific;
+            configuration.Save();
+        }
+
+        var showPaused = configuration.HonorificShowPausedState;
+        if (ImGui.Checkbox("Show paused state in title", ref showPaused))
+        {
+            configuration.HonorificShowPausedState = showPaused;
+            configuration.Save();
+        }
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("Honorific Promo");
+
+        var enablePromo = configuration.HonorificEnablePromo;
+        if (ImGui.Checkbox("Enable promo line", ref enablePromo))
+        {
+            configuration.HonorificEnablePromo = enablePromo;
+            configuration.Save();
+        }
+
+        var promoText = configuration.HonorificPromoText ?? string.Empty;
+        if (ImGui.InputText("Promo text", ref promoText, 64))
+        {
+            configuration.HonorificPromoText = promoText;
+            configuration.Save();
+        }
+
+        ImGui.TextDisabled("Displayed as the first rotating line");
+
+        var titleColor = configuration.HonorificTitleColor ?? new Vector3(1.0f, 1.0f, 1.0f);
+        if (ImGui.ColorEdit3("Honorific title color", ref titleColor))
+        {
+            configuration.HonorificTitleColor = titleColor;
+            configuration.Save();
+        }
+
+        if (ImGui.Button("Reset title color"))
+        {
+            configuration.HonorificTitleColor = new Vector3(1.0f, 1.0f, 1.0f);
+            configuration.Save();
+        }
+
+        ImGui.Separator();
         ImGui.TextWrapped("Use /cradio config to open this window directly.");
     }
 

@@ -1,6 +1,6 @@
-﻿author: Saevath
-name: CrystalRadio
-repo_url: https://github.com/Saevath/CrystalRadio
+author: fnj00
+name: CrystalRadioFork
+repo_url: https://github.com/fnj00/CrystalRadio
 punchline: Stream internet radio stations while playing FFXIV
 description: |
     Listen to your favorite internet radio stations directly in-game. Browse stations and manage your favorites. Use /cradio to open the radio player
@@ -12,4 +12,4 @@ category_tags:
     - Other
 dalamud_api_level: 14
 testing_dalamud_api_level: 14
-icon_url: https://raw.githubusercontent.com/Saevath/CrystalRadio/refs/heads/master/CrystalRadio/images/icon.png
+icon_url: https://raw.githubusercontent.com/fnj00/CrystalRadio/refs/heads/master/CrystalRadio/images/icon.png

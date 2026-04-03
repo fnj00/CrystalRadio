@@ -1,19 +1,34 @@
 using Dalamud.Configuration;
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace CrystalRadio;
 
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
+
     public bool IsConfigWindowMovable { get; set; } = true;
     public int DefaultSearchLimit { get; set; } = 100;
 
     public List<string> FavoriteStationIds { get; set; } = new();
     public List<FavoriteStationConfig> FavoriteStations { get; set; } = new();
     public List<CustomStationConfig> CustomStations { get; set; } = new();
+
+    // Honorific integration
+    public bool EnableHonorificIntegration { get; set; } = true;
+    public bool HonorificShowPausedState { get; set; } = true;
+
+    public bool HonorificEnablePromo { get; set; } = true;
+    public string HonorificPromoText { get; set; } = "Listen on Crystal Radio";
+
+    // Honorific TitleData uses Vector3? for color values.
+    public Vector3? HonorificTitleColor { get; set; } = new Vector3(1.0f, 1.0f, 1.0f);
+
+    // Optional outline/glow support if you want to expose it later.
+    public Vector3? HonorificGlowColor { get; set; } = null;
 
     public void Save()
     {
