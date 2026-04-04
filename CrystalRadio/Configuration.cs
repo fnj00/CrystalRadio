@@ -16,12 +16,15 @@ public class Configuration : IPluginConfiguration
     public List<string> FavoriteStationIds { get; set; } = new();
     public List<FavoriteStationConfig> FavoriteStations { get; set; } = new();
     public List<CustomStationConfig> CustomStations { get; set; } = new();
+    public List<FavoriteStationConfig> CachedStations { get; set; } = new();
+    public DateTime? CachedStationsUpdatedUtc { get; set; }
+    public bool AllowInsecureHttpFallback { get; set; } = false;
 
     // Honorific integration
-    public bool EnableHonorificIntegration { get; set; } = true;
-    public bool HonorificShowPausedState { get; set; } = true;
+    public bool EnableHonorificIntegration { get; set; } = false;
+    public bool HonorificShowPausedState { get; set; } = false;
 
-    public bool HonorificEnablePromo { get; set; } = true;
+    public bool HonorificEnablePromo { get; set; } = false;
     public string HonorificPromoText { get; set; } = "Listen on Crystal Radio";
 
     // Honorific TitleData uses Vector3? for color values.

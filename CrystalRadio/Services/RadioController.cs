@@ -161,20 +161,21 @@ public class RadioController : IRadioService, IDisposable
 
     public async Task LoadStationsAsync()
     {
+        ReloadCustomStations();
+
         try
         {
-            ReloadCustomStations();
-
             var stationTasks = new[]
             {
-                LoadStationsFromApi("https://de1.api.radio-browser.info/json/stations/topvote/20"),
-                LoadStationsFromApi("https://de1.api.radio-browser.info/json/stations/bytag/jazz?limit=10"),
-                LoadStationsFromApi("https://de1.api.radio-browser.info/json/stations/bytag/rock?limit=10"),
-                LoadStationsFromApi("https://de1.api.radio-browser.info/json/stations/bytag/classical?limit=10"),
-                LoadStationsFromApi("https://de1.api.radio-browser.info/json/stations/bytag/electronic?limit=10")
-            };
+            LoadStationsFromApi("/json/stations/topvote/20"),
+            LoadStationsFromApi("/json/stations/bytag/jazz?limit=10"),
+            LoadStationsFromApi("/json/stations/bytag/rock?limit=10"),
+            LoadStationsFromApi("/json/stations/bytag/classical?limit=10"),
+            LoadStationsFromApi("/json/stations/bytag/electronic?limit=10")
+        };
 
             var stationLists = await Task.WhenAll(stationTasks);
+
             var apiStations = stationLists
                 .SelectMany(list => list)
                 .GroupBy(s => s.Id)
@@ -199,22 +200,53 @@ public class RadioController : IRadioService, IDisposable
 
             RefreshFavoriteReferencesFromStations();
             SaveFavoriteStationsToConfiguration();
+            SaveStationCache(apiStations);
         }
         catch (Exception ex)
         {
+            Plugin.Log.Warning(ex, "[RadioController] Failed to load online stations. Falling back to cache.");
+
+            var cachedStations = LoadStationCache();
+
+            _stations.Clear();
+
+            foreach (var station in _customStations)
+                _stations.Add(station);
+
+            foreach (var station in cachedStations)
+            {
+                station.IsFavorite = _favoriteIds.Contains(station.Id);
+                _stations.Add(station);
+
+                if (station.IsFavorite)
+                    _favoriteStations[station.Id] = station;
+            }
+
+            RefreshFavoriteReferencesFromStations();
+            SaveFavoriteStationsToConfiguration();
+
+            if (_stations.Count == 0)
+            {
+                ErrorOccurred?.Invoke(this, new ErrorEventArgs
+                {
+                    Message = $"Failed to load stations and no cache is available: {ex.Message}",
+                    Exception = ex
+                });
+
+                throw;
+            }
+
             ErrorOccurred?.Invoke(this, new ErrorEventArgs
             {
-                Message = $"Failed to load stations: {ex.Message}",
+                Message = "Online station directory unavailable. Showing cached/local stations instead.",
                 Exception = ex
             });
-            throw;
         }
     }
 
-    private async Task<List<RadioStation>> LoadStationsFromApi(string apiUrl)
+    private async Task<List<RadioStation>> LoadStationsFromApi(string pathAndQuery)
     {
-        using var httpClient = new HttpClient();
-        var response = await httpClient.GetStringAsync(apiUrl);
+        var response = await GetStringWithFallbackAsync(pathAndQuery);
         return ParseStationsJson(response);
     }
 
@@ -284,8 +316,7 @@ public class RadioController : IRadioService, IDisposable
 
             using var httpClient = new HttpClient();
             var encodedQuery = Uri.EscapeDataString(query);
-            var apiUrl = $"https://de1.api.radio-browser.info/json/stations/search?name={encodedQuery}&limit={limit}";
-            var response = await httpClient.GetStringAsync(apiUrl);
+            var response = await GetStringWithFallbackAsync($"/json/stations/search?name={encodedQuery}&limit={limit}");
             var stations = ParseStationsJson(response);
 
             foreach (var station in stations)
@@ -532,6 +563,101 @@ public class RadioController : IRadioService, IDisposable
                 }
             }
         }
+    }
+
+    private static readonly string[] RadioBrowserHttpsServers =
+{
+    "https://de1.api.radio-browser.info",
+    "https://nl1.api.radio-browser.info",
+    "https://fr1.api.radio-browser.info"
+};
+
+    private static readonly string[] RadioBrowserHttpServers =
+    {
+    "http://de1.api.radio-browser.info",
+    "http://nl1.api.radio-browser.info",
+    "http://fr1.api.radio-browser.info"
+};
+
+    private async Task<string> GetStringWithFallbackAsync(string pathAndQuery, CancellationToken cancellationToken = default)
+    {
+        var urls = new List<string>();
+
+        urls.AddRange(RadioBrowserHttpsServers.Select(baseUrl => $"{baseUrl}{pathAndQuery}"));
+
+        if (_configuration.AllowInsecureHttpFallback)
+            urls.AddRange(RadioBrowserHttpServers.Select(baseUrl => $"{baseUrl}{pathAndQuery}"));
+
+        Exception? lastException = null;
+
+        foreach (var url in urls)
+        {
+            try
+            {
+                using var httpClient = new HttpClient
+                {
+                    Timeout = TimeSpan.FromSeconds(8)
+                };
+
+                using var response = await httpClient.GetAsync(url, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadAsStringAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                lastException = ex;
+                Plugin.Log.Debug($"[RadioController] Station API request failed: {url} | {ex.Message}");
+            }
+        }
+
+        throw lastException ?? new Exception("No Radio Browser servers were reachable.");
+    }
+
+    private void SaveStationCache(IEnumerable<RadioStation> stations)
+    {
+        _configuration.CachedStations = stations
+            .OrderBy(x => x.Name)
+            .Select(x => new FavoriteStationConfig
+            {
+                Id = x.Id,
+                Name = x.Name,
+                StreamUrl = x.StreamUrl,
+                Genre = x.Genre,
+                Description = x.Description,
+                Country = x.Country,
+                Language = x.Language,
+                IconUrl = x.IconUrl,
+                WebsiteUrl = x.WebsiteUrl,
+                IsCustom = x.IsCustom,
+                Source = x.Source
+            })
+            .ToList();
+
+        _configuration.CachedStationsUpdatedUtc = DateTime.UtcNow;
+        _configuration.Save();
+    }
+
+    private List<RadioStation> LoadStationCache()
+    {
+        return (_configuration.CachedStations ?? new List<FavoriteStationConfig>())
+            .Where(x => !string.IsNullOrWhiteSpace(x.Id)
+                     && !string.IsNullOrWhiteSpace(x.Name)
+                     && !string.IsNullOrWhiteSpace(x.StreamUrl))
+            .Select(x => new RadioStation
+            {
+                Id = x.Id,
+                Name = x.Name,
+                StreamUrl = x.StreamUrl,
+                Genre = x.Genre ?? string.Empty,
+                Description = x.Description ?? string.Empty,
+                Country = x.Country ?? string.Empty,
+                Language = x.Language ?? string.Empty,
+                IconUrl = x.IconUrl,
+                WebsiteUrl = x.WebsiteUrl,
+                IsCustom = x.IsCustom,
+                Source = string.IsNullOrWhiteSpace(x.Source) ? "Cached" : x.Source
+            })
+            .ToList();
     }
 
     private sealed class RadioBrowserStationDto

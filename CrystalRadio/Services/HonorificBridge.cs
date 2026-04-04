@@ -1,6 +1,5 @@
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 using Dalamud.Plugin.Ipc;
 using Newtonsoft.Json;
 
@@ -10,12 +9,12 @@ internal sealed class HonorificBridge : IDisposable
 {
     private const string HonorificNamespace = "Honorific";
     private const int HonorificMaxTitleLength = 32;
-
     private const int RotateIntervalMs = 10_000;
-
     private const string NoteIcon = "♪";
     private const string PlayingPrefix = "♪";
     private const string PausedPrefix = "♪";
+
+    private static readonly TimeSpan HonorificDetectRetryInterval = TimeSpan.FromSeconds(5);
 
     private readonly IRadioService radioService;
     private readonly Configuration configuration;
@@ -27,11 +26,11 @@ internal sealed class HonorificBridge : IDisposable
     private Timer? rotateTimer;
     private bool honorificAvailable;
     private bool disposed;
+    private DateTime lastHonorificDetectAttemptUtc = DateTime.MinValue;
 
     private string cachedStationName = string.Empty;
     private string cachedTrackMetadata = string.Empty;
     private string lastPublishedTitle = string.Empty;
-
     private DisplayMode currentDisplayMode = DisplayMode.Station;
 
     public HonorificBridge(IRadioService radioService, Configuration configuration)
@@ -69,6 +68,30 @@ internal sealed class HonorificBridge : IDisposable
         }
     }
 
+    private bool EnsureHonorificAvailable()
+    {
+        if (honorificAvailable)
+            return true;
+
+        var now = DateTime.UtcNow;
+        if (now - lastHonorificDetectAttemptUtc < HonorificDetectRetryInterval)
+            return false;
+
+        lastHonorificDetectAttemptUtc = now;
+        honorificAvailable = DetectHonorific();
+
+        if (honorificAvailable)
+            Plugin.Log.Debug("[HonorificBridge] Honorific became available after retry.");
+
+        return honorificAvailable;
+    }
+
+    private void InvalidateHonorificAvailability(string reason, Exception ex)
+    {
+        honorificAvailable = false;
+        Plugin.Log.Debug($"[HonorificBridge] {reason}: {ex.Message}");
+    }
+
     private void SeedFromService()
     {
         var station = radioService.CurrentStation;
@@ -86,9 +109,7 @@ internal sealed class HonorificBridge : IDisposable
         if (radioService.CurrentState == PlaybackState.Stopped)
             cachedTrackMetadata = string.Empty;
 
-        currentDisplayMode = configuration.HonorificEnablePromo
-            ? DisplayMode.Promo
-            : DisplayMode.Station;
+        currentDisplayMode = configuration.HonorificEnablePromo ? DisplayMode.Promo : DisplayMode.Station;
         QueueApply();
     }
 
@@ -107,9 +128,7 @@ internal sealed class HonorificBridge : IDisposable
             SeedFromService();
         }
 
-        currentDisplayMode = configuration.HonorificEnablePromo
-           ? DisplayMode.Promo
-           : DisplayMode.Station;
+        currentDisplayMode = configuration.HonorificEnablePromo ? DisplayMode.Promo : DisplayMode.Station;
         QueueApply();
     }
 
@@ -134,18 +153,10 @@ internal sealed class HonorificBridge : IDisposable
     {
         try
         {
-            Func<Task> callback = () =>
-            {
-                if (!disposed)
-                    ApplyCurrentStateOnFrameworkThread();
-
-                return Task.CompletedTask;
-            };
-
             if (delay.HasValue)
-                Plugin.Framework.RunOnTick(callback, delay.Value);
+                Plugin.Framework.RunOnTick(ApplyCurrentStateOnFrameworkThread, delay.Value);
             else
-                Plugin.Framework.RunOnTick(callback);
+                Plugin.Framework.RunOnTick(ApplyCurrentStateOnFrameworkThread);
         }
         catch (Exception ex)
         {
@@ -155,7 +166,7 @@ internal sealed class HonorificBridge : IDisposable
 
     private void ApplyCurrentStateOnFrameworkThread()
     {
-        if (!honorificAvailable)
+        if (!EnsureHonorificAvailable())
             return;
 
         if (!configuration.EnableHonorificIntegration)
@@ -247,27 +258,26 @@ internal sealed class HonorificBridge : IDisposable
         {
             try
             {
-                Plugin.Framework.RunOnTick((Func<Task>)(() =>
+                Plugin.Framework.RunOnTick(() =>
                 {
                     if (disposed)
-                        return Task.CompletedTask;
+                        return;
 
-                    if (!honorificAvailable || !configuration.EnableHonorificIntegration)
+                    if (!EnsureHonorificAvailable() || !configuration.EnableHonorificIntegration)
                     {
                         StopRotation();
-                        return Task.CompletedTask;
+                        return;
                     }
 
                     if (Plugin.ClientState.LocalPlayer == null)
-                        return Task.CompletedTask;
+                        return;
 
                     if (radioService.CurrentState != PlaybackState.Playing)
-                        return Task.CompletedTask;
+                        return;
 
                     RotateMode();
                     ApplyCurrentStateOnFrameworkThread();
-                    return Task.CompletedTask;
-                }));
+                });
             }
             catch (Exception ex)
             {
@@ -292,19 +302,9 @@ internal sealed class HonorificBridge : IDisposable
         currentDisplayMode = currentDisplayMode switch
         {
             DisplayMode.Promo => DisplayMode.Station,
-
-            DisplayMode.Station => hasTitle
-                ? DisplayMode.SongTitle
-                : (hasArtist ? DisplayMode.Artist : (promoEnabled ? DisplayMode.Promo : DisplayMode.Station)),
-
-            DisplayMode.SongTitle => hasArtist
-                ? DisplayMode.Artist
-                : (promoEnabled ? DisplayMode.Promo : DisplayMode.Station),
-
-            DisplayMode.Artist => promoEnabled
-                ? DisplayMode.Promo
-                : DisplayMode.Station,
-
+            DisplayMode.Station => hasTitle ? DisplayMode.SongTitle : (hasArtist ? DisplayMode.Artist : (promoEnabled ? DisplayMode.Promo : DisplayMode.Station)),
+            DisplayMode.SongTitle => hasArtist ? DisplayMode.Artist : (promoEnabled ? DisplayMode.Promo : DisplayMode.Station),
+            DisplayMode.Artist => promoEnabled ? DisplayMode.Promo : DisplayMode.Station,
             _ => promoEnabled ? DisplayMode.Promo : DisplayMode.Station
         };
     }
@@ -312,18 +312,14 @@ internal sealed class HonorificBridge : IDisposable
     private string BuildPausedTitle(string prefix, string stationName, string metadata)
     {
         var safeStation = string.IsNullOrWhiteSpace(stationName) ? "Radio" : stationName;
-
-        var text = string.IsNullOrWhiteSpace(metadata)
-            ? $"{prefix}{safeStation}"
-            : $"{prefix}{safeStation} | {metadata}";
-
+        var text = string.IsNullOrWhiteSpace(metadata) ? $"{prefix}{safeStation}" : $"{prefix}{safeStation} | {metadata}";
         return Truncate(text, HonorificMaxTitleLength);
     }
 
     private string BuildStationTitle(string prefix, string stationName)
     {
         var safeStation = string.IsNullOrWhiteSpace(stationName) ? "Radio" : stationName;
-        return BuildWrappedTitle($"Station: {safeStation}", prefix);
+        return BuildWrappedTitle($"Station:{safeStation}", prefix);
     }
 
     private string BuildSongTitle(string prefix, string title)
@@ -349,29 +345,22 @@ internal sealed class HonorificBridge : IDisposable
 
     private string BuildWrappedTitle(string coreText, string prefix)
     {
-        // Format: ♪Text♪
         var wrapped = $"{prefix}{coreText}{NoteIcon}";
 
-        // Ensure we never exceed 32 chars TOTAL
         if (wrapped.Length <= HonorificMaxTitleLength)
             return wrapped;
 
-        // Calculate max allowed length for core text
         var maxCoreLength = HonorificMaxTitleLength - (prefix.Length + NoteIcon.Length);
-
         if (maxCoreLength <= 0)
             return Truncate(wrapped, HonorificMaxTitleLength);
 
-        var trimmedCore = coreText.Length > maxCoreLength
-            ? coreText[..maxCoreLength]
-            : coreText;
-
+        var trimmedCore = coreText.Length > maxCoreLength ? coreText[..maxCoreLength] : coreText;
         return $"{prefix}{trimmedCore}{NoteIcon}";
     }
 
     private void PublishTitleOnFrameworkThread(string title)
     {
-        if (!honorificAvailable)
+        if (!EnsureHonorificAvailable())
             return;
 
         var localPlayer = Plugin.ClientState.LocalPlayer;
@@ -401,13 +390,13 @@ internal sealed class HonorificBridge : IDisposable
         }
         catch (Exception ex)
         {
-            Plugin.Log.Debug($"[HonorificBridge] Failed to publish title: {ex.Message}");
+            InvalidateHonorificAvailability("Failed to publish title", ex);
         }
     }
 
     private void PublishClearOnFrameworkThread()
     {
-        if (!honorificAvailable)
+        if (!EnsureHonorificAvailable())
             return;
 
         var localPlayer = Plugin.ClientState.LocalPlayer;
@@ -417,15 +406,14 @@ internal sealed class HonorificBridge : IDisposable
         if (string.IsNullOrEmpty(lastPublishedTitle))
             return;
 
-        lastPublishedTitle = string.Empty;
-
         try
         {
             clearCharacterTitle.InvokeAction(localPlayer.ObjectIndex);
+            lastPublishedTitle = string.Empty;
         }
         catch (Exception ex)
         {
-            Plugin.Log.Debug($"[HonorificBridge] Failed to clear title: {ex.Message}");
+            InvalidateHonorificAvailability("Failed to clear title", ex);
         }
     }
 
@@ -434,14 +422,7 @@ internal sealed class HonorificBridge : IDisposable
         if (string.IsNullOrWhiteSpace(metadata))
             return (string.Empty, string.Empty);
 
-        string[] separators =
-        {
-            " - ",
-            " – ",
-            " — ",
-            " | ",
-            " : "
-        };
+        string[] separators = { " - ", " – ", " — ", " | ", " : " };
 
         foreach (var sep in separators)
         {
@@ -490,7 +471,7 @@ internal sealed class HonorificBridge : IDisposable
 
         try
         {
-            Plugin.Framework.RunOnTick((Func<Task>)(() =>
+            Plugin.Framework.RunOnTick(() =>
             {
                 try
                 {
@@ -500,9 +481,7 @@ internal sealed class HonorificBridge : IDisposable
                 {
                     Plugin.Log.Debug($"[HonorificBridge] Failed to clear during dispose: {ex.Message}");
                 }
-
-                return Task.CompletedTask;
-            }));
+            });
         }
         catch (Exception ex)
         {

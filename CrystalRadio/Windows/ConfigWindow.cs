@@ -124,6 +124,19 @@ public class ConfigWindow : Window, IDisposable
             configuration.Save();
         }
 
+        var glowColor = configuration.HonorificGlowColor ?? new Vector3(1f, 1f, 1f);
+        if (ImGui.ColorEdit3("Glow color", ref glowColor))
+        {
+            configuration.HonorificGlowColor = glowColor;
+            configuration.Save();
+        }
+
+        if (ImGui.Button("Reset glow color"))
+        {
+            configuration.HonorificGlowColor = null;
+            configuration.Save();
+        }
+
         ImGui.Separator();
         ImGui.TextWrapped("Use /cradio config to open this window directly.");
     }
