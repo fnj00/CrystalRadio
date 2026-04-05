@@ -23,7 +23,7 @@ public class ConfigWindow : Window, IDisposable
         this.configuration = configuration;
         this.radioService = radioService;
 
-        Size = new Vector2(700, 500);
+        Size = new Vector2(700, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
@@ -76,6 +76,60 @@ public class ConfigWindow : Window, IDisposable
         }
 
         ImGui.Separator();
+        ImGui.TextUnformatted("Playback & Network");
+
+        var enableAutoReconnect = configuration.EnableAutoReconnect;
+        if (ImGui.Checkbox("Enable auto reconnect", ref enableAutoReconnect))
+        {
+            configuration.EnableAutoReconnect = enableAutoReconnect;
+            configuration.Save();
+        }
+
+        var reconnectAttempts = configuration.AutoReconnectAttempts;
+        if (ImGui.SliderInt("Reconnect attempts", ref reconnectAttempts, 1, 10))
+        {
+            configuration.AutoReconnectAttempts = reconnectAttempts;
+            configuration.Save();
+        }
+
+        var reconnectDelay = configuration.AutoReconnectDelayMs;
+        if (ImGui.SliderInt("Reconnect delay (ms)", ref reconnectDelay, 250, 10000))
+        {
+            configuration.AutoReconnectDelayMs = reconnectDelay;
+            configuration.Save();
+        }
+
+        var enableFailover = configuration.EnableStationFailover;
+        if (ImGui.Checkbox("Enable station failover", ref enableFailover))
+        {
+            configuration.EnableStationFailover = enableFailover;
+            configuration.Save();
+        }
+
+        var enableCrossfade = configuration.EnableCrossfade;
+        if (ImGui.Checkbox("Enable crossfade", ref enableCrossfade))
+        {
+            configuration.EnableCrossfade = enableCrossfade;
+            configuration.Save();
+        }
+
+        var crossfadeMs = configuration.CrossfadeDurationMs;
+        if (ImGui.SliderInt("Crossfade duration (ms)", ref crossfadeMs, 0, 5000))
+        {
+            configuration.CrossfadeDurationMs = crossfadeMs;
+            configuration.Save();
+        }
+
+        var allowHttpFallback = configuration.AllowInsecureHttpFallback;
+        if (ImGui.Checkbox("Allow insecure HTTP fallback for station search", ref allowHttpFallback))
+        {
+            configuration.AllowInsecureHttpFallback = allowHttpFallback;
+            configuration.Save();
+        }
+
+        ImGui.TextDisabled("Uses plain HTTP only if HTTPS station lookup fails.");
+
+        ImGui.Separator();
         ImGui.TextUnformatted("Honorific Integration");
 
         var enableHonorific = configuration.EnableHonorificIntegration;
@@ -109,7 +163,7 @@ public class ConfigWindow : Window, IDisposable
             configuration.Save();
         }
 
-        ImGui.TextDisabled("Displayed as the first rotating line");
+        ImGui.TextDisabled("Displayed as the first rotating line.");
 
         var titleColor = configuration.HonorificTitleColor ?? new Vector3(1.0f, 1.0f, 1.0f);
         if (ImGui.ColorEdit3("Honorific title color", ref titleColor))
@@ -144,15 +198,15 @@ public class ConfigWindow : Window, IDisposable
     private void DrawCustomStationsTab()
     {
         ImGui.TextUnformatted("Add custom station");
+
         ImGui.InputText("Station name", ref newStationName, 128);
         ImGui.InputText("Stream URL", ref newStationUrl, 512);
         ImGui.InputText("Genre", ref newStationGenre, 128);
         ImGui.InputText("Description", ref newStationDescription, 256);
         ImGui.InputText("Website URL", ref newStationWebsite, 256);
 
-        var canAdd =
-            !string.IsNullOrWhiteSpace(newStationName) &&
-            Uri.TryCreate(newStationUrl, UriKind.Absolute, out _);
+        var canAdd = !string.IsNullOrWhiteSpace(newStationName)
+                     && Uri.TryCreate(newStationUrl, UriKind.Absolute, out _);
 
         if (!canAdd)
             ImGui.BeginDisabled();
@@ -195,6 +249,12 @@ public class ConfigWindow : Window, IDisposable
 
             if (!string.IsNullOrWhiteSpace(station.Genre))
                 ImGui.TextDisabled(station.Genre);
+
+            if (!string.IsNullOrWhiteSpace(station.Description))
+                ImGui.TextWrapped(station.Description);
+
+            if (!string.IsNullOrWhiteSpace(station.WebsiteUrl))
+                ImGui.TextDisabled(station.WebsiteUrl);
 
             if (ImGui.Button("Remove"))
             {

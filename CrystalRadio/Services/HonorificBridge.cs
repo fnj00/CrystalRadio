@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using Dalamud.Plugin.Ipc;
 using Newtonsoft.Json;
+using CrystalRadio.Services;
 
 namespace CrystalRadio.Services;
 
@@ -99,12 +100,9 @@ internal sealed class HonorificBridge : IDisposable
         cachedTrackMetadata = Normalize(station?.CurrentTrack);
     }
 
-    private void OnStationChanged(object? sender, EventArgs e)
+    private void OnStationChanged(object? sender, StationChangedEventArgs args)
     {
-        if (e is StationChangedEventArgs args)
-            cachedStationName = Normalize(args.CurrentStation?.Name);
-        else
-            SeedFromService();
+        cachedStationName = Normalize(args.CurrentStation?.Name);
 
         if (radioService.CurrentState == PlaybackState.Stopped)
             cachedTrackMetadata = string.Empty;
@@ -113,26 +111,19 @@ internal sealed class HonorificBridge : IDisposable
         QueueApply();
     }
 
-    private void OnMetadataChanged(object? sender, EventArgs e)
+    private void OnMetadataChanged(object? sender, MetadataChangedEventArgs args)
     {
-        if (e is MetadataChangedEventArgs args)
-        {
-            if (args.Station != null)
-                cachedStationName = Normalize(args.Station.Name);
+        if (args.Station != null)
+            cachedStationName = Normalize(args.Station.Name);
 
-            cachedTrackMetadata = Normalize(args.CurrentTrack);
-            Plugin.Log.Debug($"[HonorificBridge] MetadataChanged track='{cachedTrackMetadata}'");
-        }
-        else
-        {
-            SeedFromService();
-        }
+        cachedTrackMetadata = Normalize(args.CurrentTrack);
+        Plugin.Log.Debug($"[HonorificBridge] MetadataChanged track='{cachedTrackMetadata}'");
 
         currentDisplayMode = configuration.HonorificEnablePromo ? DisplayMode.Promo : DisplayMode.Station;
         QueueApply();
     }
 
-    private void OnPlaybackStateChanged(object? sender, EventArgs e)
+    private void OnPlaybackStateChanged(object? sender, PlaybackStateChangedEventArgs args)
     {
         if (radioService.CurrentState == PlaybackState.Stopped)
         {

@@ -8,11 +8,13 @@ public interface IRadioService
 {
     RadioStation? CurrentStation { get; }
     PlaybackState CurrentState { get; }
+
     float Volume { get; set; }
 
     IReadOnlyList<RadioStation> Stations { get; }
     IReadOnlyList<RadioStation> FavoriteStations { get; }
     IReadOnlyList<RadioStation> CustomStations { get; }
+    IReadOnlyList<RadioStation> RecentlyPlayed { get; }
 
     Task PlayStationAsync(RadioStation station);
     void Stop();
@@ -25,51 +27,13 @@ public interface IRadioService
     Task LoadStationsAsync();
     IEnumerable<RadioStation> SearchStations(string query);
     Task<List<RadioStation>> SearchStationsAsync(string query, int limit = 50);
+    Task<List<RadioStation>> GetStationsByCategoryAsync(string category, int limit = 30);
+
     void ReloadCustomStations();
 
-    event EventHandler? PlaybackStateChanged;
-    event EventHandler? StationChanged;
-    event EventHandler? VolumeChanged;
-    event EventHandler? ErrorOccurred;
-    event EventHandler? MetadataChanged;
-}
-
-public enum PlaybackState
-{
-    Stopped,
-    Playing,
-    Paused,
-    Loading,
-    Error
-}
-
-public class PlaybackStateChangedEventArgs : EventArgs
-{
-    public PlaybackState OldState { get; set; }
-    public PlaybackState NewState { get; set; }
-}
-
-public class StationChangedEventArgs : EventArgs
-{
-    public RadioStation? PreviousStation { get; set; }
-    public RadioStation? CurrentStation { get; set; }
-}
-
-public class VolumeChangedEventArgs : EventArgs
-{
-    public float OldVolume { get; set; }
-    public float NewVolume { get; set; }
-}
-
-public class ErrorEventArgs : EventArgs
-{
-    public string Message { get; set; } = string.Empty;
-    public Exception? Exception { get; set; }
-}
-
-public class MetadataChangedEventArgs : EventArgs
-{
-    public RadioStation? Station { get; set; }
-    public string? CurrentTrack { get; set; }
-    public DateTime UpdateTime { get; set; }
+    event EventHandler<PlaybackStateChangedEventArgs>? PlaybackStateChanged;
+    event EventHandler<StationChangedEventArgs>? StationChanged;
+    event EventHandler<VolumeChangedEventArgs>? VolumeChanged;
+    event EventHandler<ErrorEventArgs>? ErrorOccurred;
+    event EventHandler<MetadataChangedEventArgs>? MetadataChanged;
 }
